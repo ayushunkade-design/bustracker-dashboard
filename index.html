@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BusTracker Dashboard</title>
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <!-- Google Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', sans-serif;
+      background-color: #0f172a;
+      color: #f1f5f9;
+    }
+    #header {
+      background: linear-gradient(135deg, #1e293b, #0f172a);
+      padding: 20px;
+      text-align: center;
+      border-bottom: 1px solid #334155;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+      position: relative;
+      z-index: 1000;
+    }
+    h1 {
+      margin: 0;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: 1px;
+    }
+    #status {
+      font-size: 14px;
+      color: #94a3b8;
+      margin-top: 8px;
+    }
+    #last-updated {
+      font-weight: 600;
+      color: #f59e0b;
+    }
+    #map {
+      height: calc(100vh - 90px);
+      width: 100%;
+    }
+    .leaflet-popup-content-wrapper {
+      background: #1e293b;
+      color: #f1f5f9;
+      border-radius: 8px;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.5);
+    }
+    .leaflet-popup-tip {
+      background: #1e293b;
+    }
+    .popup-title {
+      font-weight: bold;
+      color: #f59e0b;
+      margin-bottom: 5px;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="header">
+    <h1>🚌 BusTracker Live Dashboard</h1>
+    <div id="status">Connecting to Firebase...</div>
+  </div>
+
+  <div id="map"></div>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  
+  <!-- Firebase JS SDK (compat version for easier local file viewing) -->
+  <script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-database-compat.js"></script>
+  
+  <script>
+    // Initialize Firebase
+    const firebaseConfig = {
+      databaseURL: "https://bus-tra-6d410-default-rtdb.firebaseio.com"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    // Initialize Map
+    // Start with a zoomed out view
+    const map = L.map('map').setView([20, 0], 2);
+    
+    // Add CartoDB Voyager tiles for a clean, modern look
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+    }).addTo(map);
+
+    // Custom Bus Icon
+    const busIcon = L.icon({
+      iconUrl: 'https://cdn-icons-png.flaticon.com/512/3448/3448339.png',
+      iconSize: [40, 40],
+      iconAnchor: [20, 20],
+      popupAnchor: [0, -20]
+    });
+
+    let busMarker = null;
+    const statusEl = document.getElementById('status');
+
+    // Listen to Firebase Realtime Database
+    const locationRef = db.ref('bus-location');
+    locationRef.on('value', (snapshot) => {
+      const data = snapshot.val();
+      
+      // Ensure data exists and has latitude and longitude properties
+      if (data && 'latitude' in data && 'longitude' in data) {
+        const lat = parseFloat(data.latitude);
+        const lng = parseFloat(data.longitude);
+        
+        // Safely parse timestamp
+        let timeString = 'Unknown Time';
+        if (data.timestamp) {
+          const timestamp = new Date(data.timestamp);
+          if (!isNaN(timestamp.getTime())) {
+            timeString = timestamp.toLocaleTimeString();
+          }
+        }
+
+        statusEl.innerHTML = `Bus: <strong>${data.busId || 'BUS-001'}</strong> | Last Updated: <span id="last-updated">${timeString}</span>`;
+
+        if (!busMarker) {
+          // First time getting location, create marker and zoom in
+          busMarker = L.marker([lat, lng], { icon: busIcon }).addTo(map);
+          map.setView([lat, lng], 16);
+          
+          busMarker.bindPopup(`
+            <div class="custom-popup">
+              <span class="popup-title">${data.busId || 'BUS-001'}</span>
+              Updated: ${timeString}
+            </div>
+          `);
+        } else {
+          // Update existing marker position safely
+          busMarker.setLatLng([lat, lng]);
+          busMarker.setPopupContent(`
+            <div class="custom-popup">
+              <span class="popup-title">${data.busId || 'BUS-001'}</span>
+              Updated: ${timeString}
+            </div>
+          `);
+        }
+      } else {
+        statusEl.innerText = 'Waiting for valid location data...';
+        console.warn('Received invalid or empty data:', data);
+      }
+    }, (error) => {
+      console.error("Firebase Read Error:", error);
+      statusEl.innerText = 'Error loading data (check DB rules): ' + error.message;
+    });
+  </script>
+</body>
+</html>
